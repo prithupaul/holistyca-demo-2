@@ -4,6 +4,7 @@ import PersonOutlineRounded from '@mui/icons-material/PersonOutlineRounded';
 
 export function UserMenuItems({ page, onAction, disabled = false }) {
   return <>
+    <MenuItem disabled={disabled} onClick={() => onAction('profile')} className="profile-menu-option">My profile</MenuItem>
     <MenuItem disabled={disabled} onClick={() => onAction('logout')} className="profile-menu-option">Log out</MenuItem>
     <MenuItem disabled={disabled} onClick={() => onAction('clear')} className="profile-menu-option">Clear data</MenuItem>
     {page === 'chat' && <>

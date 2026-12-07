@@ -2,3 +2,6 @@ node_modules/
 dist/
 *.local
 .idea/
+
+# Generated inspection artifacts
+outputs/

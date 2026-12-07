@@ -3,10 +3,12 @@ import { calculateScores } from '../domain/scoring.js';
 
 export const USER_STORAGE_KEY = 'holistyca.osa.user.v1';
 export const ACCOUNTS_STORAGE_KEY = 'holistyca.accounts.v1';
+export const CLOUD_ACCOUNTS_STORAGE_KEY = 'holistyca.cloud-accounts.v1';
 
 export class User {
-  constructor({ id, createdAt, updatedAt, profile = {}, answers = [] } = {}) {
+  constructor({ id, createdAt, updatedAt, profile = {}, answerRevision = null, answers = [] } = {}) {
     this.schemaVersion = 1;
+    this.answerRevision = answerRevision;
     this.id = id ?? globalThis.crypto?.randomUUID?.() ?? `user-${Date.now()}`;
     this.createdAt = createdAt ?? new Date().toISOString();
     this.updatedAt = updatedAt ?? this.createdAt;
@@ -36,16 +38,17 @@ export class User {
   }
 
   toJSON() {
-    return { schemaVersion: this.schemaVersion, id: this.id, createdAt: this.createdAt, updatedAt: this.updatedAt, profile: this.profile, answers: this.answers, scores: this.scores };
+    return { answerRevision: this.answerRevision, schemaVersion: this.schemaVersion, id: this.id, createdAt: this.createdAt, updatedAt: this.updatedAt, profile: this.profile, answers: this.answers, scores: this.scores };
   }
 
   save(storage = globalThis.localStorage) {
     if (!storage) throw new Error('Local storage is unavailable. Your answer has not been saved.');
     try {
       if (this.profile.username) {
-        const accounts = JSON.parse(storage.getItem(ACCOUNTS_STORAGE_KEY) ?? '[]');
+        const accountsKey = this.profile.cloudUserId ? CLOUD_ACCOUNTS_STORAGE_KEY : ACCOUNTS_STORAGE_KEY;
+        const accounts = JSON.parse(storage.getItem(accountsKey) ?? '[]');
         const others = accounts.filter(account => account.profile.username !== this.profile.username);
-        storage.setItem(ACCOUNTS_STORAGE_KEY, JSON.stringify([...others, this.toJSON()]));
+        storage.setItem(accountsKey, JSON.stringify([...others, this.toJSON()]));
       }
       storage.setItem(USER_STORAGE_KEY, JSON.stringify(this));
     }
@@ -90,6 +93,6 @@ export class User {
     // Scores are recomputed rather than trusting a saved calculated result.
     const map = Object.fromEntries(answers.map(entry => [entry.questionId, entry.value]));
     const applicableIds = new Set(getApplicableQuestions(map).map(question => question.id));
-    return new User({ id: parsed.id, createdAt: parsed.createdAt, updatedAt: parsed.updatedAt, profile: parsed.profile, answers: answers.filter(entry => applicableIds.has(entry.questionId)) });
+    return new User({ answerRevision: parsed.answerRevision, id: parsed.id, createdAt: parsed.createdAt, updatedAt: parsed.updatedAt, profile: parsed.profile, answers: answers.filter(entry => applicableIds.has(entry.questionId)) });
   }
 }

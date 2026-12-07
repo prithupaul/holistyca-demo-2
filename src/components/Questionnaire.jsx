@@ -6,7 +6,7 @@ import ArrowUpwardRounded from '@mui/icons-material/ArrowUpwardRounded';
 import CheckRounded from '@mui/icons-material/CheckRounded';
 import SpaOutlined from '@mui/icons-material/SpaOutlined';
 import { parseTextAnswer } from '../domain/textAnswers.js';
-import { PARTS, questions, getApplicableQuestions, getQuestion, submitAnswer } from '../questions.js';
+import { PARTS, questions, getApplicableQuestions, getQuestion } from '../questions.js';
 
 export function Questionnaire({ user, onUserChange, onBusyChange, onDashboard, onRestart, storageError, demoAnswer, onDemoError }) {
   const [draft, setDraft] = useState({});
@@ -56,9 +56,9 @@ export function Questionnaire({ user, onUserChange, onBusyChange, onDashboard, o
     if (!current || questionLoading || pending.current) return;
     pending.current = true; setBusy(true); onBusyChange?.(true); setError('');
     try {
-      const nextUser = await submitAnswer(user, current.id, value, text);
+      const nextUser = user.withAnswer(current, value, text);
       await getQuestion(nextUser);
-      onUserChange(nextUser);
+      await onUserChange(nextUser);
     } catch (failure) { setError(failure.message || 'Could not save your answer. Please try again.'); onDemoError?.(); }
     finally { pending.current = false; setBusy(false); onBusyChange?.(false); }
   }

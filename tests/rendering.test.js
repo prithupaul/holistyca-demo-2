@@ -133,7 +133,7 @@ test('shared progress shows completion messages and the chat action only on Home
   const scores = new User().scores;
   for (const complete of [false, true]) {
     const html = renderToString(React.createElement(ChatProgress, { scores: { ...scores, complete, answeredCount: 1 }, onChat() {} }));
-    assert.ok(html.includes(complete ? 'Evaluation complete' : 'Answer a few more questions for a complete evaluation.'));
+    assert.ok(html.includes(complete ? 'Questionnaire complete' : 'Answer a few more questions to complete your questionnaire.'));
     assert.ok(html.includes(complete ? 'Review chat' : 'Continue chat'));
     assert.equal((html.match(/role="progressbar"/g) ?? []).length, 4);
   }

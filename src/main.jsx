@@ -6,24 +6,23 @@ import ChatBubbleOutlineRounded from '@mui/icons-material/ChatBubbleOutlineRound
 import GridViewRounded from '@mui/icons-material/GridViewRounded';
 import AutoAwesomeRounded from '@mui/icons-material/AutoAwesomeRounded';
 import SpaOutlined from '@mui/icons-material/SpaOutlined';
-import BedtimeOutlined from '@mui/icons-material/BedtimeOutlined';
 import { AuthScreen } from './components/AuthScreen.jsx';
 import { LoadingIndicator } from './components/LoadingIndicator.jsx';
 import { User } from './classes/User.js';
 import { Questionnaire } from './components/Questionnaire.jsx';
 import { ChatProgress } from './components/ChatProgress.jsx';
-import { ScreeningSummary } from './components/ScreeningSummary.jsx';
+import { BackendEvaluation, useBackendEvaluation } from './components/BackendEvaluation.jsx';
 import { UserMenu } from './components/UserMenu.jsx';
-import { EvaluationWidget } from './components/EvaluationWidget.jsx';
+import { UserProfile } from './components/UserProfile.jsx';
+import { pocAuth, cacheCloudProfile } from './domain/pocAuth.js';
 import { Suggestions, SuggestionFilterDock } from './components/Suggestions.jsx';
 import { getRelevantSuggestions } from './domain/suggestionMatching.js';
 import { countUnreadSuggestions, loadSuggestionReads, saveSuggestionReads } from './domain/suggestionReads.js';
-import { getOverallPercentage } from './domain/evaluationPercentage.js';
-import { getOverallReasons } from './domain/evaluationReasons.js';
 import { createDemoProfile } from './domain/demoProfiles.js';
 import { logOut } from './domain/accounts.js';
 import { theme } from './theme.js';
 import './styles.css';
+import { loadCloudAnswers, saveCloudAnswers, ANSWERS_ENABLED } from './domain/answersApi.js';
 import './components/screening.css';
 
 const pages = [
@@ -36,16 +35,19 @@ const pages = [
 function App() {
   const [page, setPage] = useState('home');
   const [initial] = useState(() => {
-    try { return { user: User.load(), error: '' }; }
+    try { return { user: new User(), error: '' }; }
     catch { return { user: new User(), error: 'Your saved chat could not be restored. Start again to create a new chat.' }; }
   });
   const [user, setUser] = useState(initial.user);
   const [authenticated, setAuthenticated] = useState(Boolean(initial.user.profile.username));
   const [storageError, setStorageError] = useState(initial.error);
   const [restartOpen, setRestartOpen] = useState(false);
+  const [profileOpen, setProfileOpen] = useState(false);
   const [notice, setNotice] = useState('');
+  const [restoringSession, setRestoringSession] = useState(true);
   const [answerBusy, setAnswerBusy] = useState(false);
   const [demoProfile, setDemoProfile] = useState(null);
+  const backend = useBackendEvaluation(user, authenticated && !demoProfile);
   const [suggestionFilters, setSuggestionFilters] = useState([]);
   const [suggestionsVisited, setSuggestionsVisited] = useState(false);
   const suggestions = useMemo(() => getRelevantSuggestions(user.answerMap), [user]);
@@ -74,6 +76,17 @@ function App() {
   const navigationBusy = useRef(false);
 
   useEffect(() => () => clearTimeout(loadingTimer.current), []);
+  useEffect(() => {
+    let active = true;
+    pocAuth().restore().then(async profile => {
+      if (!active || !profile) return;
+      const restored = await loadCloudAnswers(cacheCloudProfile(profile));
+      if (!active) return;
+      setUser(restored); setAuthenticated(true); setAuthVisible(false);
+    }).catch(error => { if (active) setNotice(error.message || 'Please log in again.'); })
+      .finally(() => { if (active) setRestoringSession(false); });
+    return () => { active = false; };
+  }, []);
 
   function showLoading(variant = 'overlay', duration = 1000, onComplete) {
     clearTimeout(loadingTimer.current);
@@ -138,10 +151,14 @@ function App() {
       }, 350);
     });
   }
-  function handleUserAction(action) {
+  async function handleUserAction(action) {
     try {
-      if (action === 'logout') {
+      if (action === 'profile') {
+        setProfileOpen(true);
+      } else if (action === 'logout') {
+        setProfileOpen(false);
         if (navigationBusy.current || loading) return;
+        await pocAuth().logout();
         const signedOutUser = logOut();
         navigationBusy.current = true;
         showLoading('overlay', 1000, () => {
@@ -161,25 +178,23 @@ function App() {
         });
       } else if (action === 'clear') {
         setDemoProfile(null);
-        updateUser(User.clearData());
+        updateUser(await saveCloudAnswers(new User({ id: user.id, createdAt: user.createdAt, profile: user.profile, answerRevision: user.answerRevision })));
         setRestartOpen(false);
         navigate('home');
         setNotice('Your answers and evaluations have been cleared.');
       } else if (page === 'chat' && ['all', 'some'].includes(action)) {
         const profile = createDemoProfile(action);
-        const freshUser = new User({ id: profile.id, createdAt: profile.createdAt, profile: user.profile });
-        freshUser.save();
-        updateUser(freshUser);
+        const freshUser = new User({ id: profile.id, createdAt: profile.createdAt, profile: user.profile, answerRevision: user.answerRevision });
+        updateUser(await saveCloudAnswers(freshUser));
         setDemoProfile(profile);
       }
     } catch (error) { setNotice(error.message || 'Could not update your profile. Please try again.'); }
   }
-  function restart() {
+  async function restart() {
     try {
       setDemoProfile(null);
-      const next = new User({ profile: user.profile });
-      next.save();
-      updateUser(next);
+      const next = new User({ profile: user.profile, answerRevision: user.answerRevision });
+      updateUser(await saveCloudAnswers(next));
       setRestartOpen(false);
     } catch (error) { setStorageError(error.message); setRestartOpen(false); }
   }
@@ -191,29 +206,22 @@ function App() {
         <h1>Understand your sleep.<br /><span>Support your wellbeing.</span></h1>
         <p className="intro">Explore your sleep habits and obstructive sleep apnea (OSA) risk.<br className="desktop-break" /> Let’s start with how you sleep.</p>
         <div className="home-chat-progress"><ChatProgress scores={user.scores} onChat={() => navigate('chat')} /></div>
-        <div className="home-evaluation"><EvaluationWidget
-          title="Overall OSA risk"
-          icon={<BedtimeOutlined />}
-          percentage={getOverallPercentage(user.scores.parts)}
-          chartLabel="Highest section percentage score"
-          value={user.scores.overallRisk.level}
-          tone={user.scores.overallRisk.level ?? 'neutral'}
-          barColorMode="rating"
-          reasons={getOverallReasons(user.scores)}
-          description={user.scores.overallRisk.level ? user.scores.overallRisk.provisional ? 'Highest section result so far.' : 'Highest result across available section evaluations.' : 'Answer questions in Chat to see your result.'}
-          link={{ label: 'learn more', onClick: () => navigate('dashboard') }}
-        /></div>
+        <div className="home-evaluation"><BackendEvaluation backend={backend} /></div>
         <p className="placeholder-note">Build healthier sleep habits, one step at a time.</p>
       </section>}
 
-      {screen === 'chat' && <Questionnaire user={user} demoAnswer={demoProfile?.answers[user.answers.length]} onDemoError={() => setDemoProfile(null)} onUserChange={next => updateUser(next, user.id)} onBusyChange={setAnswerBusy} onDashboard={() => navigate('dashboard')} onRestart={() => setRestartOpen(true)} storageError={storageError} />}
+      {screen === 'chat' && <Questionnaire user={user} demoAnswer={demoProfile?.answers[user.answers.length]} onDemoError={() => setDemoProfile(null)} onUserChange={async next => updateUser(await saveCloudAnswers(next), user.id)} onBusyChange={setAnswerBusy} onDashboard={() => navigate('dashboard')} onRestart={() => setRestartOpen(true)} storageError={storageError} />}
       {screen === 'dashboard' && <>
         <div className="page-chat-progress"><ChatProgress scores={user.scores} onChat={() => navigate('chat')} /></div>
-        <ScreeningSummary user={user} onContinue={() => navigate('chat')} />
+        <BackendEvaluation backend={backend} detailed />
+        <Button onClick={() => navigate('chat')}>Continue or review Chat</Button>
       </>}
 
       {screen === 'for-you' && <>
         <div className="page-chat-progress"><ChatProgress scores={user.scores} onChat={() => navigate('chat')} /></div>
+        <BackendEvaluation backend={backend} suggestions />
+        <h2>Local suggestion library</h2>
+        <p>These cards use on-device matching and are separate from the generated guidance above. Tag filters apply only to these local cards.</p>
         <Suggestions suggestions={suggestions} filters={suggestionFilters}
         onFiltersChange={setSuggestionFilters} visited={suggestionsVisited} onVisited={() => setSuggestionsVisited(true)}
         active={page === 'for-you' && !transition && !loading && !authVisible} onRead={markSuggestionsRead} onChat={() => navigate('chat')} />
@@ -248,9 +256,11 @@ function App() {
         >{renderScreen(screen)}</div>)}
       </div>}
     </main>
+    {authenticated && profileOpen && <UserProfile key={user.id} user={user} onClose={() => setProfileOpen(false)} onLoaded={next => updateUser(next, user.id)}
+      onSaved={(next, cloudSaved) => { updateUser(next, user.id); setProfileOpen(false); setNotice(cloudSaved ? 'Profile saved to cloud.' : 'Profile saved on this device.'); }} />}
     <Dialog open={restartOpen} onClose={() => setRestartOpen(false)} maxWidth="xs" fullWidth>
       <DialogTitle>Start a new chat?</DialogTitle>
-      <DialogContent><DialogContentText>This will replace your saved answers and scores on this device.</DialogContentText></DialogContent>
+      <DialogContent><DialogContentText>{ANSWERS_ENABLED ? 'This will replace your saved questionnaire for this account across devices.' : 'This will replace your saved answers and scores on this device.'}</DialogContentText></DialogContent>
       <DialogActions><Button onClick={() => setRestartOpen(false)}>Keep my answers</Button><Button onClick={restart}>Start again</Button></DialogActions>
     </Dialog>
     <Snackbar open={Boolean(notice)} autoHideDuration={4000} onClose={(_, reason) => { if (reason !== 'clickaway') setNotice(''); }} message={notice} anchorOrigin={{ vertical: 'top', horizontal: 'center' }} />
@@ -262,7 +272,7 @@ function App() {
       <header className="topbar">
         <span className="brand"><span className="brand-mark"><SpaOutlined /></span>holistyca<span className="brand-dot">.</span></span>
       </header>
-      <main><AuthScreen onModeChange={() => showLoading('spinner', 500)} onAuthenticated={handleAuthenticated} /></main>
+      <main>{restoringSession ? <p role="status">Checking your session…</p> : <AuthScreen onModeChange={() => showLoading('spinner', 500)} onAuthenticated={handleAuthenticated} />}</main>
     </div>}
     </div>
     <LoadingIndicator variant={loading} leaving={loadingLeaving} />

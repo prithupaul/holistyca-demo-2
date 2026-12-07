@@ -5,7 +5,7 @@ import './chat-progress.css';
 
 export function ChatProgress({ scores, onChat, onPartSelect, availableParts = [] }) {
   return <div className="chat-progress-widget">
-    <h2 className="chat-progress-title">{scores.answeredCount === 0 ? 'Start by answering a few questions' : scores.complete ? 'Evaluation complete' : 'Answer a few more questions for a complete evaluation.'}</h2>
+    <h2 className="chat-progress-title">{scores.answeredCount === 0 ? 'Start by answering a few questions' : scores.complete ? 'Questionnaire complete' : 'Answer a few more questions to complete your questionnaire.'}</h2>
     <div className="chat-progress-segments" role="group" aria-label="Questionnaire progress by part">
       {scores.parts.map(section => {
         const complete = section.total > 0 && section.answered >= section.total;
